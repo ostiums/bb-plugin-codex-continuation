@@ -58,6 +58,8 @@
   "bbMarketplace": {
     "category": "thread-management",
     "screenshots": [
+      "./screenshots/recent-sessions.png",
+      "./screenshots/project-sessions.png",
       "./screenshots/preview.png",
       "./screenshots/conversation.png"
     ]
