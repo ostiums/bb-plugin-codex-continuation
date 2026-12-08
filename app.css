@@ -1,0 +1,380 @@
+.cc-entry,
+.cc-panel {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cc-entry {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cc-entry-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cc-panel {
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  padding: 16px;
+  min-width: 0;
+}
+
+.cc-panel p,
+.cc-entry p {
+  margin: 0;
+}
+
+.cc-muted,
+.cc-folder,
+.cc-date,
+.cc-note {
+  color: var(--muted-foreground);
+}
+
+.cc-toolbar,
+.cc-history-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.cc-history-heading {
+  justify-content: space-between;
+  margin-top: 0;
+}
+
+.cc-history-pagination {
+  display: flex;
+  justify-content: center;
+  margin: 12px 0;
+}
+
+.cc-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cc-button:hover:not(:disabled) {
+  background: var(--state-hover);
+}
+
+.cc-button:focus-visible,
+.cc-recent-row:focus-visible,
+.cc-search:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.cc-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cc-button.cc-primary {
+  background: var(--foreground);
+  color: var(--background);
+  border-color: var(--foreground);
+}
+
+.cc-button.cc-primary:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.cc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 5px 9px;
+  min-height: 32px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  background: var(--background);
+}
+
+.cc-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  color: var(--foreground);
+  background: transparent;
+  font: inherit;
+}
+
+.cc-search input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.cc-sessions,
+.cc-messages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cc-session {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-session:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.cc-session-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cc-session h3,
+.cc-message h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cc-session h3 {
+  overflow-wrap: anywhere;
+}
+
+.cc-badge {
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cc-panel .cc-folder {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cc-date {
+  font-size: 11px;
+}
+
+.cc-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cc-panel .cc-note {
+  margin-top: 14px;
+  font-size: 12px;
+}
+
+.cc-panel .cc-empty {
+  padding: 20px 0;
+  color: var(--muted-foreground);
+}
+
+.cc-panel.cc-empty {
+  color: var(--muted-foreground);
+}
+
+.cc-panel .cc-error,
+.cc-entry .cc-error {
+  color: var(--destructive-text, var(--destructive));
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+
+.cc-recent {
+  min-width: 0;
+}
+
+.cc-recent-heading {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.cc-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cc-recent-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.cc-recent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 6px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--foreground);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cc-recent-row:hover:not(:disabled) {
+  background: var(--state-hover);
+}
+
+.cc-recent-row:disabled {
+  cursor: default;
+  color: var(--muted-foreground);
+}
+
+.cc-recent-title {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.cc-recent-project {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.cc-recent-date {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.cc-entry .cc-recent-reason {
+  margin: -4px 6px 9px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.cc-message {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cc-message h3 {
+  margin-bottom: 6px;
+  color: var(--muted-foreground);
+}
+
+.cc-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.cc-origin {
+  white-space: nowrap;
+}
+
+.cc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cc-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.cc-recovery {
+  padding: 10px 12px;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.cc-recovery p {
+  margin: 0;
+}
+
+.cc-recovery .cc-note,
+.cc-recovery .cc-error {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.cc-recovery .cc-error {
+  color: var(--destructive-text, var(--destructive));
+  overflow-wrap: anywhere;
+}
+
+.cc-preview-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.cc-preview-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 7rem;
+  padding: 0.6rem;
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.cc-preview-composer textarea:focus-visible {
+  outline: 2px solid var(--ring, var(--foreground));
+  outline-offset: 2px;
+}

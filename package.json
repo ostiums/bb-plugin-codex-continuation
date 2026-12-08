@@ -1,0 +1,65 @@
+{
+  "name": "bb-plugin-codex-continuation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Continue local Codex sessions from BB.",
+  "keywords": [
+    "bb-plugin",
+    "codex",
+    "chat-history",
+    "session-resume"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "engines": {
+    "bb": ">=0.51.0 <0.52.0",
+    "bbPluginSdk": ">=0.6.216"
+  },
+  "dependencies": {
+    "@get-bb/plugin-sdk": "0.6.216",
+    "ws": "^8.22.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/ws": "^8.5.0",
+    "better-sqlite3": "^12.11.1",
+    "cron-parser": "^5.10.7",
+    "hono": "^4.13.23",
+    "react": "^19.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.0"
+  },
+  "bb": {
+    "name": "Codex Continuation",
+    "description": "Continue local Codex conversations in BB with their message history and recorded model.",
+    "branding": {
+      "icon": "Clock"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "host": "./host.ts",
+    "experimental_providers": [
+      {
+        "kind": "agent",
+        "id": "codex-continuation",
+        "displayName": "Codex (continued)"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ostiums/bb-plugin-codex-continuation.git"
+  },
+  "bbMarketplace": {
+    "category": "thread-management",
+    "screenshots": [
+      "./screenshots/preview.png",
+      "./screenshots/conversation.png"
+    ]
+  }
+}
