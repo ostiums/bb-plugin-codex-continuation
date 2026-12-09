@@ -3,25 +3,38 @@ import {
   definePluginApp,
   experimental_Icon as Icon,
   experimental_useAppPanel,
+  experimental_usePluginId,
   experimental_useRpcQuery,
   experimental_useTabVisible,
   experimental_useThread,
   useBbNavigate,
   useRpc,
+  type ExperimentalOpenTabOptions,
   type ExperimentalThreadRowMetadataProps,
+  type PluginNewThreadPanelProps,
   type PluginRpcResult,
 } from "@get-bb/plugin-sdk/app";
-import { providerId, rpc } from "./contract.js";
+import { z } from "zod";
+import { providerId, rpc, sessionId as codexSessionId } from "./contract.js";
 import { actionKey as storedActionKey, draftKey, hasPendingDraft, pendingAction, sessionEntry } from "./drafts.js";
 import { WriterRecoveryBanner } from "./writer-recovery.js";
 import "./app.css";
 
 const chooserId = "continue-codex-session";
+const chooserTab = { id: chooserId, context: { kind: "thread" }, availability: "action" } satisfies ExperimentalOpenTabOptions["tab"];
+const previewParams = z.object({
+  sessionId: codexSessionId,
+  threadId: z.string().min(1).nullable(),
+  projectId: z.string().min(1).nullable(),
+  forkNotice: z.string().optional(),
+});
 type Session = PluginRpcResult<typeof rpc.list>["sessions"][number];
 type HistoryPage = PluginRpcResult<typeof rpc.history>;
 type ConnectMode = "resume" | "fork";
-type PreviewSelection = { sessionId: string; threadId: string | null; projectId: string | null; forkNotice?: string };
+type PreviewSelection = z.infer<typeof previewParams>;
 type PendingConnection = { sessionId: string; mode: ConnectMode } | null;
+type ChooserFilters = { all: boolean; search: string };
+const chooserFiltersByProject = new Map<string | null, ChooserFilters>();
 
 function uniqueHistoryMessages(messages: HistoryPage["messages"]): HistoryPage["messages"] {
   const ids = new Set<string>();
@@ -68,7 +81,7 @@ function dateLabel(timestamp: number): string {
 function useSessionConnection() {
   const navigate = useBbNavigate();
   const [pending, setPending] = useState<PendingConnection>(null);
-  const [error, setError] = useState<{ sessionId: string; message: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const connecting = useRef(false);
   const mounted = useRef(true);
 
@@ -90,7 +103,7 @@ function useSessionConnection() {
       const { threadId } = await request();
       if (mounted.current) navigate.toThread(threadId);
     } catch (connectionError: unknown) {
-      if (mounted.current) setError({ sessionId, message: errorMessage(connectionError) });
+      if (mounted.current) setError(errorMessage(connectionError));
     } finally {
       connecting.current = false;
       if (mounted.current) setPending(null);
@@ -100,43 +113,102 @@ function useSessionConnection() {
   return { connect, error, pending };
 }
 
-function ContinueEntry({ projectId }: { projectId: string | null }) {
+function useSessionTabs() {
   const panel = experimental_useAppPanel();
+  const pluginId = experimental_usePluginId();
+
+  function chooserTabs() {
+    const { open, selectedKey, tabs } = panel.getTabs();
+    return {
+      open,
+      selectedKey,
+      tabs: tabs.flatMap(({ key, detail }) => {
+        if (detail.kind !== "plugin" || detail.pluginId !== pluginId || detail.tab.id !== chooserId) return [];
+        return [{ key, isChooser: detail.params === null, preview: previewParams.safeParse(detail.params).data }];
+      }),
+    };
+  }
+
+  function openPreview(selection: PreviewSelection) {
+    const { open, selectedKey, tabs } = chooserTabs();
+    if (selection.forkNotice && (!open || !tabs.some(tab => tab.isChooser && tab.key === selectedKey))) return;
+
+    const existing = tabs.find(tab => tab.preview?.sessionId === selection.sessionId);
+    const current = existing?.preview;
+    if (existing && current && current.projectId === selection.projectId && current.threadId === selection.threadId &&
+        (!selection.forkNotice || current.forkNotice === selection.forkNotice)) {
+      panel.selectTab(existing.key);
+      return;
+    }
+    if (panel.openTab({ tab: chooserTab, params: selection, title: "Codex preview" }) && existing) {
+      panel.closeTab(existing.key);
+    }
+  }
+
+  function closePreview() {
+    const { selectedKey, tabs } = chooserTabs();
+    const chooser = tabs.find(tab => tab.isChooser);
+    if (chooser) panel.selectTab(chooser.key);
+    if (selectedKey) panel.closeTab(selectedKey);
+  }
+
+  return { openChooser: () => panel.openTab({ tab: chooserTab }), openPreview, closePreview };
+}
+
+function ContinueEntry() {
+  const { openChooser, openPreview } = useSessionTabs();
+  const recentVisibilityKey = `${experimental_usePluginId()}/recent-sessions-visibility`;
+  const connection = useSessionConnection();
+  const [expanded, setExpanded] = useState(() => {
+    try { return localStorage.getItem(recentVisibilityKey) !== "collapsed"; }
+    catch { return true; }
+  });
+  const recentId = useId();
+
+  function toggleRecent() {
+    const next = !expanded;
+    setExpanded(next);
+    try { localStorage.setItem(recentVisibilityKey, next ? "expanded" : "collapsed"); }
+    catch { return; }
+  }
+
   return (
     <div className="cc-entry">
-      <div className="cc-entry-intro">
-        <p className="cc-muted">
-          {projectId
-            ? "Pick up a Codex conversation from this project."
-            : "Browse local Codex conversations."}
-        </p>
+      <div className="cc-entry-toolbar">
         <button
           type="button"
-          className="cc-button"
-          onClick={() => {
-            panel.openTab({
-              tab: {
-                id: chooserId,
-                context: { kind: "thread" },
-                availability: "action",
-              },
-            });
-          }}
+          className="cc-button cc-entry-action"
+          aria-expanded={expanded}
+          aria-controls={recentId}
+          onClick={toggleRecent}
         >
-          <Icon name="ListView" className="cc-icon" />
+          <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="cc-icon" />
+          Recent sessions
+        </button>
+        <button
+          type="button"
+          className="cc-button cc-entry-action"
+          onClick={openChooser}
+        >
+          <Icon name="Search" className="cc-icon" />
           Choose session
         </button>
       </div>
-      <RecentSessions />
+      {connection.error ? <p className="cc-error" role="alert">{connection.error}</p> : null}
+      <div id={recentId} hidden={!expanded}>
+        {expanded ? <RecentSessions onSelect={openPreview} connection={connection} /> : null}
+      </div>
     </div>
   );
 }
 
-function RecentSessions() {
+function RecentSessions({ onSelect, connection }: {
+  onSelect: (selection: PreviewSelection) => void;
+  connection: ReturnType<typeof useSessionConnection>;
+}) {
   const client = useRpc<typeof rpc>();
-  const { connect, error, pending } = useSessionConnection();
+  const { connect, pending } = connection;
   const navigate = useBbNavigate();
-  const [selected, setSelected] = useState<PreviewSelection | null>(null);
   const query = experimental_useRpcQuery({
     contract: rpc,
     method: "recent",
@@ -145,17 +217,15 @@ function RecentSessions() {
   const sessions = query.data?.sessions ?? [];
   const reasonPrefix = useId();
 
-  if (selected) return <SessionPreview key={selected.sessionId} {...selected} back={() => setSelected(null)} />;
   return (
-    <section className="cc-recent" aria-label="Recent Codex sessions">
-      <h3 className="cc-recent-heading">Recent sessions</h3>
+    <section aria-label="Recent Codex sessions">
       {query.error ? (
         <p className="cc-error" role="alert">
           {query.error.message}
         </p>
       ) : null}
       {!query.data && query.isLoading ? (
-        <p className="cc-muted" role="status">
+        <p className="cc-muted cc-recent-status" role="status">
           Loading recent sessions…
         </p>
       ) : null}
@@ -173,7 +243,7 @@ function RecentSessions() {
         </button>
       ) : null}
       {query.data && sessions.length === 0 ? (
-        <p className="cc-muted" role="status">
+        <p className="cc-muted cc-recent-status" role="status">
           No recent Codex sessions found.
         </p>
       ) : null}
@@ -183,9 +253,8 @@ function RecentSessions() {
         aria-busy={query.isFetching || pending !== null}
       >
         {sessions.map((session) => {
-          const failure = error?.sessionId === session.id ? error.message : null;
-          const reason = failure ?? session.reason;
-          const isPending = pending?.sessionId === session.id;
+          const reason = session.reason;
+          const current = pending?.sessionId === session.id ? pending : null;
           const reasonId = `${reasonPrefix}-${session.id}`;
           const entry = sessionEntry({ ...session, hasDraft: sessionHasDraft(session.id) });
           return (
@@ -195,34 +264,30 @@ function RecentSessions() {
                 className="cc-recent-row"
                 disabled={pending !== null || entry === "disabled"}
                 onClick={() => {
-                  if (entry === "preview") setSelected({ sessionId: session.id, threadId: session.threadId, projectId: session.projectId });
+                  if (entry === "preview") onSelect({ sessionId: session.id, threadId: session.threadId, projectId: session.projectId });
                   else if (entry === "thread" && session.threadId) navigate.toThread(session.threadId);
                   else if (entry === "continue") void connect(session.id, "resume", () => client.call("resumeRecent", { sessionId: session.id }));
                 }}
                 aria-describedby={reason ? reasonId : undefined}
               >
                 <span className="cc-sr-only">Open in BB: </span>
-                <span className="cc-recent-title" title={sessionTitle(session)}>
-                  {sessionTitle(session)}
-                </span>
-                {isPending || session.status !== "idle" ? (
-                  <span className="cc-badge">
-                    {isPending ? "Connecting…" : session.status === "busy" ? "Busy" : "Unavailable"}
+                <span className="cc-recent-name">
+                  <span className="cc-recent-title" title={sessionTitle(session)}>
+                    {sessionTitle(session)}
                   </span>
-                ) : null}
-                <span className="cc-recent-project">{session.projectName}</span>
+                  {current || session.status !== "idle" ? (
+                    <span className="cc-badge">
+                      {current ? "Connecting…" : session.status === "busy" ? "Busy" : "Unavailable"}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="cc-recent-project" title={session.projectName}>{session.projectName}</span>
                 <span className="cc-recent-date">
-                  Updated {dateLabel(session.updatedAt)}
+                  {dateLabel(session.updatedAt)}
                 </span>
               </button>
               {reason ? (
-                <p
-                  className={failure ? "cc-recent-reason cc-error" : "cc-recent-reason"}
-                  role={failure ? "alert" : undefined}
-                  id={reasonId}
-                >
-                  {reason}
-                </p>
+                <p className="cc-recent-reason" id={reasonId}>{reason}</p>
               ) : null}
             </li>
           );
@@ -232,19 +297,27 @@ function RecentSessions() {
   );
 }
 
-function SessionChooser({ projectId }: { projectId: string | null }) {
+function SessionChooser({ projectId, params }: PluginNewThreadPanelProps) {
+  const { closePreview } = useSessionTabs();
+  const preview = previewParams.safeParse(params);
+  if (preview.success) return <SessionPreview key={preview.data.sessionId} {...preview.data} back={closePreview} />;
   return <ProjectSessions key={projectId ?? "all"} projectId={projectId} />;
 }
 
 function ProjectSessions({ projectId }: { projectId: string | null }) {
   const client = useRpc<typeof rpc>();
   const navigate = useBbNavigate();
+  const { openPreview } = useSessionTabs();
   const visible = experimental_useTabVisible();
-  const [all, setAll] = useState(projectId === null);
-  const [selected, setSelected] = useState<PreviewSelection | null>(null);
-  const [search, setSearch] = useState("");
-  const [submittedSearch, setSubmittedSearch] = useState("");
+  const [{ all, search }, setFilters] = useState<ChooserFilters>(() => (
+    chooserFiltersByProject.get(projectId) ?? { all: projectId === null, search: "" }
+  ));
+  const [submittedSearch, setSubmittedSearch] = useState(() => search.trim());
   const forkActions = useRef(new Map<string, string>());
+  function updateFilters(filters: ChooserFilters) {
+    chooserFiltersByProject.set(projectId, filters);
+    setFilters(filters);
+  }
   useEffect(() => {
     const timer = setTimeout(() => setSubmittedSearch(search.trim()), 180);
     return () => clearTimeout(timer);
@@ -261,7 +334,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
     if (session.status !== "idle" && (mode === "fork" || session.projectId !== null)) return;
     const linkedProjectId = !all && projectId ? projectId : session.projectId;
     if (mode === "resume" && linkedProjectId) void connect(session.id, mode, () => client.call("connect", { projectId: linkedProjectId, sessionId: session.id, mode }));
-    else if (mode === "resume") setSelected({ sessionId: session.id, threadId: session.threadId, projectId: linkedProjectId });
+    else if (mode === "resume") openPreview({ sessionId: session.id, threadId: session.threadId, projectId: linkedProjectId });
     else {
       const key = storedActionKey(session.id, linkedProjectId ?? undefined);
       let saved: ReturnType<typeof pendingAction> = null;
@@ -274,7 +347,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
           ...(linkedProjectId === null ? {} : { projectId: linkedProjectId }),
         });
         if (!result.threadId) {
-          setSelected({ sessionId: session.id, threadId: null, projectId: linkedProjectId, forkNotice: result.notice ?? "BB could not confirm the fork." });
+          openPreview({ sessionId: session.id, threadId: null, projectId: linkedProjectId, forkNotice: result.notice ?? "BB could not confirm the fork." });
           throw new Error(result.notice ?? "BB could not confirm the fork. Resume the draft to recover it.");
         }
         forkActions.current.delete(key);
@@ -286,13 +359,12 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
 
   const sessions = query.data?.sessions ?? [];
 
-  if (selected) return <SessionPreview key={selected.sessionId} {...selected} back={() => setSelected(null)} />;
   return (
     <section className="cc-panel" aria-label="Codex sessions">
       <p className="cc-muted">
         {all ? "Local Codex sessions across folders, newest first." : "Sessions matching the selected BB project, newest first."}
       </p>
-      {projectId ? <label className="cc-note"><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> All folders</label> : null}
+      {projectId ? <label className="cc-note"><input type="checkbox" checked={all} onChange={(event) => updateFilters({ all: event.target.checked, search })} /> All folders</label> : null}
       <div className="cc-toolbar">
         <label className="cc-search">
           <span className="cc-sr-only">
@@ -304,7 +376,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
             placeholder="Search title or folder…"
             maxLength={512}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => updateFilters({ all, search: event.target.value })}
           />
         </label>
         <button
@@ -321,7 +393,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
       </div>
       {error || query.error ? (
         <p className="cc-error" role="alert">
-          {error?.message ?? query.error?.message}
+          {error ?? query.error?.message}
         </p>
       ) : null}
       {!query.data && query.isLoading ? (
@@ -377,7 +449,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
               ) : null}
               <div className="cc-session-actions">
                 {sessionHasDraft(session.id) ? <button type="button" className="cc-button" disabled={pending !== null}
-                  onClick={() => setSelected({ sessionId: session.id, threadId: session.threadId, projectId: !all && projectId ? projectId : session.projectId })}>Resume draft</button> : null}
+                  onClick={() => openPreview({ sessionId: session.id, threadId: session.threadId, projectId: !all && projectId ? projectId : session.projectId })}>Resume draft</button> : null}
                 {session.threadId ? (
                   <button
                     type="button"
@@ -434,6 +506,7 @@ function ProjectSessions({ projectId }: { projectId: string | null }) {
 function SessionPreview({ sessionId, threadId: existingThreadId, projectId, forkNotice, back }: PreviewSelection & { back: () => void }) {
   const client = useRpc<typeof rpc>();
   const navigate = useBbNavigate();
+  const visible = experimental_useTabVisible();
   const storageKey = draftKey(sessionId);
   const [draft, setDraft] = useState(() => {
     try { return sessionStorage.getItem(storageKey) ?? ""; } catch { return ""; }
@@ -453,7 +526,7 @@ function SessionPreview({ sessionId, threadId: existingThreadId, projectId, fork
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { try { sessionStorage.setItem(storageKey, draft); } catch { /* Draft remains in the mounted composer. */ } }, [draft, storageKey]);
-  const query = experimental_useRpcQuery({ contract: rpc, method: "preview", input: { sessionId, ...(sourceProjectId ? { projectId: sourceProjectId } : {}) }, enabled: page === null });
+  const query = experimental_useRpcQuery({ contract: rpc, method: "preview", input: { sessionId, ...(sourceProjectId ? { projectId: sourceProjectId } : {}) }, enabled: visible && page === null });
   const current = page ?? query.data;
   async function earlier(cursor: string) {
     if (inFlight.current) return;
@@ -646,7 +719,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_newThreadPanelAction({
     id: chooserId,
     title: "Continue Codex session",
-    icon: "ListView",
+    icon: "Clock",
     component: SessionChooser,
     layout: "flush",
   });
