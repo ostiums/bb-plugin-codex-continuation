@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -11,11 +12,12 @@ import {
   useRpc,
   type ExperimentalOpenTabOptions,
   type ExperimentalThreadRowMetadataProps,
+  type PluginHomepageSectionProps,
   type PluginNewThreadPanelProps,
   type PluginRpcResult,
 } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
-import { providerId, rpc, sessionId as codexSessionId } from "./contract.js";
+import { providerId, recentPageSize, rpc, sessionId as codexSessionId } from "./contract.js";
 import { actionKey as storedActionKey, draftKey, hasPendingDraft, pendingAction, sessionEntry } from "./drafts.js";
 import { WriterRecoveryBanner } from "./writer-recovery.js";
 import "./app.css";
@@ -29,6 +31,7 @@ const previewParams = z.object({
   forkNotice: z.string().optional(),
 });
 type Session = PluginRpcResult<typeof rpc.list>["sessions"][number];
+type RecentPage = PluginRpcResult<typeof rpc.recent>;
 type HistoryPage = PluginRpcResult<typeof rpc.history>;
 type ConnectMode = "resume" | "fork";
 type PreviewSelection = z.infer<typeof previewParams>;
@@ -36,11 +39,11 @@ type PendingConnection = { sessionId: string; mode: ConnectMode } | null;
 type ChooserFilters = { all: boolean; search: string };
 const chooserFiltersByProject = new Map<string | null, ChooserFilters>();
 
-function uniqueHistoryMessages(messages: HistoryPage["messages"]): HistoryPage["messages"] {
+function uniqueById<Item extends { id: string }>(items: readonly Item[]): Item[] {
   const ids = new Set<string>();
-  return messages.filter((message) => {
-    if (ids.has(message.id)) return false;
-    ids.add(message.id);
+  return items.filter((item) => {
+    if (ids.has(item.id)) return false;
+    ids.add(item.id);
     return true;
   });
 }
@@ -155,12 +158,73 @@ function useSessionTabs() {
   return { openChooser: () => panel.openTab({ tab: chooserTab }), openPreview, closePreview };
 }
 
-function ContinueEntry() {
-  const { openChooser, openPreview } = useSessionTabs();
-  const recentVisibilityKey = `${experimental_usePluginId()}/recent-sessions-visibility`;
+function ContinueEntry({ projectId }: PluginHomepageSectionProps) {
+  const pluginId = experimental_usePluginId();
   const connection = useSessionConnection();
+  const marker = useRef<HTMLDivElement>(null);
+  const [composer, setComposer] = useState<Element | null>(null);
+
+  useLayoutEffect(() => {
+    // BB 0.52 places the compact homepage slots above the pinned composer.
+    const home = marker.current?.closest(
+      '[data-testid="root-compose-compact-scroll-content"]',
+    )?.closest('[data-testid="root-compose-compact-home"]');
+    setComposer(home?.querySelector('[data-testid="root-compose-compact-composer"]') ?? null);
+  }, []);
+
+  const entry = <ContinueSessions key={projectId ?? "no-project"} projectId={projectId} connection={connection} />;
+  return (
+    <div ref={marker} className="cc-entry-slot">
+      {composer ? createPortal(<CompactEntry pluginId={pluginId}>{entry}</CompactEntry>, composer) : entry}
+    </div>
+  );
+}
+
+function CompactEntry({ pluginId, children }: { pluginId: string; children: ReactNode }) {
+  const entry = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = entry.current;
+    const composer = root?.parentElement;
+    const area = composer?.parentElement;
+    if (!root || !composer || !area) return;
+
+    const fitList = () => {
+      const listHeight = root.querySelector(".cc-recent-list")?.getBoundingClientRect().height ?? 0;
+      const available = area.clientHeight - composer.offsetHeight + Math.floor(listHeight) - 20;
+      root.style.setProperty("--cc-available-list-height", `${Math.max(0, available)}px`);
+    };
+
+    fitList();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fitList);
+    observer.observe(composer);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={entry}
+      className="cc-compact-entry"
+      data-bb-plugin={pluginId}
+      data-bb-plugin-root=""
+      data-bb-portaled-overlay=""
+      {...{ [`data-bb-plugin-scope-${pluginId}`]: "" }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function ContinueSessions({ projectId, connection }: PluginHomepageSectionProps & {
+  connection: ReturnType<typeof useSessionConnection>;
+}) {
+  const { openChooser, openPreview } = useSessionTabs();
+  const visibilityPrefix = `${experimental_usePluginId()}/recent-sessions-visibility`;
+  const recentVisibilityKey = `${visibilityPrefix}/${projectId ?? "no-project"}`;
   const [expanded, setExpanded] = useState(() => {
-    try { return localStorage.getItem(recentVisibilityKey) !== "collapsed"; }
+    try { return (localStorage.getItem(recentVisibilityKey) ?? localStorage.getItem(visibilityPrefix)) !== "collapsed"; }
     catch { return true; }
   });
   const recentId = useId();
@@ -183,7 +247,7 @@ function ContinueEntry() {
           onClick={toggleRecent}
         >
           <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="cc-icon" />
-          Recent sessions
+          Recent Codex sessions
         </button>
         <button
           type="button"
@@ -195,16 +259,17 @@ function ContinueEntry() {
         </button>
       </div>
       {connection.error ? <p className="cc-error" role="alert">{connection.error}</p> : null}
-      <div id={recentId} hidden={!expanded}>
-        {expanded ? <RecentSessions onSelect={openPreview} connection={connection} /> : null}
+      <div id={recentId} className="cc-recent-content" hidden={!expanded}>
+        <RecentSessions onSelect={openPreview} connection={connection} expanded={expanded} />
       </div>
     </div>
   );
 }
 
-function RecentSessions({ onSelect, connection }: {
+function RecentSessions({ onSelect, connection, expanded }: {
   onSelect: (selection: PreviewSelection) => void;
   connection: ReturnType<typeof useSessionConnection>;
+  expanded: boolean;
 }) {
   const client = useRpc<typeof rpc>();
   const { connect, pending } = connection;
@@ -213,9 +278,94 @@ function RecentSessions({ onSelect, connection }: {
     contract: rpc,
     method: "recent",
     input: null,
+    enabled: expanded,
   });
-  const sessions = query.data?.sessions ?? [];
+  const initialSessions = query.data?.sessions ?? [];
+  const firstPageKey = JSON.stringify([query.data?.nextCursor, initialSessions.map((session) => session.id)]);
+  const currentPageKey = useRef(firstPageKey);
   const reasonPrefix = useId();
+  const [visibleCount, setVisibleCount] = useState(recentPageSize);
+  const [older, setOlder] = useState<{
+    firstPageKey: string;
+    sessions: RecentPage["sessions"];
+    nextCursor: string | null;
+    seenCursors: Set<string>;
+  } | null>(null);
+  const [moreStatus, setMoreStatus] = useState<"idle" | "loading" | "error">("idle");
+  const mounted = useRef(true);
+  const loadingMore = useRef(false);
+  const list = useRef<HTMLUListElement>(null);
+  const moreTrigger = useRef<{ index: number; button: HTMLButtonElement } | null>(null);
+  const currentOlder = older?.firstPageKey === firstPageKey ? older : null;
+  const sessions = uniqueById([...initialSessions, ...(currentOlder?.sessions ?? [])]);
+  const nextCursor = currentOlder ? currentOlder.nextCursor : query.data?.nextCursor ?? null;
+
+  useLayoutEffect(() => {
+    currentPageKey.current = firstPageKey;
+  }, [firstPageKey]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useLayoutEffect(() => {
+    const trigger = moreTrigger.current;
+    if (!expanded) {
+      moreTrigger.current = null;
+      return;
+    }
+    if (!trigger) return;
+    moreTrigger.current = null;
+    const row = list.current?.children[trigger.index];
+    if (row instanceof HTMLElement) {
+      const focused = document.activeElement;
+      if (focused === trigger.button || (!trigger.button.isConnected && focused === document.body)) {
+        row.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+      }
+      if (focused === trigger.button || focused === document.body) row.scrollIntoView({ block: "nearest" });
+    }
+  }, [visibleCount, expanded]);
+
+  async function showMore(button: HTMLButtonElement) {
+    if (loadingMore.current) return;
+    const shownCount = Math.min(visibleCount, sessions.length);
+    const targetCount = shownCount + recentPageSize;
+    moreTrigger.current = { index: shownCount, button };
+    if (sessions.length >= targetCount || nextCursor === null) {
+      setVisibleCount(Math.min(targetCount, sessions.length));
+      return;
+    }
+
+    loadingMore.current = true;
+    setMoreStatus("loading");
+    try {
+      let cursor: string | null = nextCursor;
+      let olderSessions = currentOlder?.sessions ?? [];
+      const seenCursors = new Set(currentOlder?.seenCursors);
+      while (cursor !== null && !seenCursors.has(cursor)) {
+        seenCursors.add(cursor);
+        const page: RecentPage = await client.call("recent", { cursor });
+        if (!mounted.current) return;
+        if (currentPageKey.current !== firstPageKey) {
+          moreTrigger.current = null;
+          setMoreStatus("idle");
+          return;
+        }
+        olderSessions = uniqueById([...olderSessions, ...page.sessions]);
+        cursor = page.nextCursor ?? null;
+        if (uniqueById([...initialSessions, ...olderSessions]).length >= targetCount) break;
+      }
+      setOlder({ firstPageKey, sessions: olderSessions, nextCursor: cursor && !seenCursors.has(cursor) ? cursor : null, seenCursors });
+      setVisibleCount(Math.min(targetCount, uniqueById([...initialSessions, ...olderSessions]).length));
+      setMoreStatus("idle");
+    } catch {
+      moreTrigger.current = null;
+      if (mounted.current) setMoreStatus(currentPageKey.current === firstPageKey ? "error" : "idle");
+    } finally {
+      loadingMore.current = false;
+    }
+  }
 
   return (
     <section aria-label="Recent Codex sessions">
@@ -226,7 +376,7 @@ function RecentSessions({ onSelect, connection }: {
       ) : null}
       {!query.data && query.isLoading ? (
         <p className="cc-muted cc-recent-status" role="status">
-          Loading recent sessions…
+          Loading recent Codex sessions…
         </p>
       ) : null}
       {!query.data && query.error ? (
@@ -242,17 +392,18 @@ function RecentSessions({ onSelect, connection }: {
           {query.isFetching ? "Retrying…" : "Retry"}
         </button>
       ) : null}
-      {query.data && sessions.length === 0 ? (
+      {query.data && sessions.length === 0 && nextCursor === null ? (
         <p className="cc-muted cc-recent-status" role="status">
           No recent Codex sessions found.
         </p>
       ) : null}
       <ul
+        ref={list}
         className="cc-recent-list"
-        aria-label="Recent sessions"
-        aria-busy={query.isFetching || pending !== null}
+        aria-label="Recent Codex sessions"
+        aria-busy={query.isFetching || moreStatus === "loading" || pending !== null}
       >
-        {sessions.map((session) => {
+        {sessions.slice(0, visibleCount).map((session) => {
           const reason = session.reason;
           const current = pending?.sessionId === session.id ? pending : null;
           const reasonId = `${reasonPrefix}-${session.id}`;
@@ -293,6 +444,19 @@ function RecentSessions({ onSelect, connection }: {
           );
         })}
       </ul>
+      {moreStatus === "error" && (
+        <p className="cc-error" role="alert">Could not load more Codex sessions. Select More chats to retry.</p>
+      )}
+      {(sessions.length > visibleCount || nextCursor !== null) && (
+        <button
+          type="button"
+          className="cc-button cc-entry-action cc-more"
+          aria-disabled={moreStatus === "loading"}
+          onClick={(event) => { void showMore(event.currentTarget); }}
+        >
+          {moreStatus === "loading" ? "Loading…" : "More chats"}
+        </button>
+      )}
     </section>
   );
 }
@@ -533,7 +697,7 @@ function SessionPreview({ sessionId, threadId: existingThreadId, projectId, fork
     inFlight.current = true; setPending("earlier"); setError(null);
     try {
       const result = await client.call("preview", { sessionId, cursor, ...(sourceProjectId ? { projectId: sourceProjectId } : {}) });
-      if (mounted.current) setPage({ ...result, threadId: current?.threadId ?? result.threadId, messages: uniqueHistoryMessages([...result.messages, ...(current?.messages ?? [])]) });
+      if (mounted.current) setPage({ ...result, threadId: current?.threadId ?? result.threadId, messages: uniqueById([...result.messages, ...(current?.messages ?? [])]) });
     } catch (error) { if (mounted.current) setError(errorMessage(error)); }
     finally { inFlight.current = false; if (mounted.current) setPending(null); }
   }
@@ -646,7 +810,7 @@ function HistoryMessages({ threadId }: { threadId: string }) {
       const result = await client.call("history", { threadId, ...(cursor === undefined ? {} : { cursor }) });
       if (mounted.current) {
         setPage({
-          messages: uniqueHistoryMessages([
+          messages: uniqueById([
             ...result.messages,
             ...(cursor === undefined ? [] : current?.messages ?? []),
           ]),
@@ -706,6 +870,16 @@ function FromCodex({ thread }: ExperimentalThreadRowMetadataProps) {
 }
 
 export default definePluginApp((app) => {
+  app.contentScripts.register({
+    id: "hide-homepage-heading",
+    mount: ({ pluginId }) => {
+      const style = document.createElement("style");
+      const sectionId = `plugin-homepage:${pluginId}:${chooserId}`;
+      style.textContent = `#${CSS.escape(sectionId)} > h2 { display: none; }`;
+      document.head.append(style);
+      return () => style.remove();
+    },
+  });
   app.composer.customize({
     id: "writer-conflict",
     scopes: ["thread"],

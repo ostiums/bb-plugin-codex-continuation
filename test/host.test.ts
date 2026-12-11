@@ -24,6 +24,11 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
   const socket = new WebSocketServer({ server });
   const id = "00000000-0000-4000-8000-000000000001";
   const native = { id, name: "Unlinked synthetic session", cwd: alias, updatedAt: 1, model: "gpt-6.2-sol", status: { type: "idle" } };
+  const recentSessions = Array.from({ length: 30 }, (_, index) => ({
+    ...native,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    updatedAt: 30 - index,
+  }));
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const request = z.object({ id: z.number(), method: z.string(), params: z.record(z.string(), z.unknown()) });
   socket.on("connection", (connection) => connection.on("message", (bytes) => {
@@ -33,6 +38,17 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
     calls.push({ method, params });
     let result: unknown;
     if (method === "initialize") result = {};
+    else if (method === "thread/list" && typeof params.cursor === "string" && params.cursor.startsWith("sparse-")) {
+      const index = Number(params.cursor.slice("sparse-".length));
+      result = index < 4
+        ? { data: [], nextCursor: `sparse-${index + 1}` }
+        : { data: recentSessions.slice(0, 5), nextCursor: null };
+    }
+    else if (method === "thread/list" && params.limit === 24) {
+      result = params.cursor === null
+        ? { data: recentSessions.slice(0, 24), nextCursor: "recent-next" }
+        : { data: recentSessions.slice(23), nextCursor: null };
+    }
     else if (method === "thread/list") result = { data: [native], nextCursor: null };
     else if (method === "thread/read") result = { thread: native };
     else if (method === "thread/items/list") result = { data: [{ turnId: "turn", item: { id: "item", type: "agentMessage", text: "Saved response" } }], nextCursor: null };
@@ -49,6 +65,13 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
   assert.equal(resolved.projectId, null);
   assert.equal(resolved.selected.cwd, cwd);
   const recent = await harness.experimental_call("recent", { projects: [] });
+  assert.deepEqual(recent.sessions.map((session) => session.id), recentSessions.slice(0, 24).map((session) => session.id));
+  assert.equal(recent.nextCursor, "recent-next");
+  const older = await harness.experimental_call("recent", { projects: [], cursor: "recent-next" });
+  assert.deepEqual(older.sessions.map((session) => session.id), recentSessions.slice(23).map((session) => session.id));
+  assert.equal(older.nextCursor, null);
+  const afterSparsePages = await harness.experimental_call("recent", { projects: [], cursor: "sparse-1" });
+  assert.equal(afterSparsePages.sessions.length, 5);
   assert.equal(recent.sessions[0].projectId, null);
   assert.equal(recent.sessions[0].reason, null);
   const history = await harness.experimental_call("history", { sessionId: id, cwd });

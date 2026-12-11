@@ -351,13 +351,16 @@ export default function plugin(bb: BbPluginApi) {
   }
 
   bb.rpc.register(rpc, {
-    async recent(_input, { experimental_signal: signal }) {
+    async recent(input, { experimental_signal: signal }) {
       const hostId = await primaryHost(signal);
       const [recent, connected] = await Promise.all([
-        host.call("recent", { projects: await projectsOnHost(hostId, signal) }, { hostId, signal }),
+        host.call("recent", {
+          projects: await projectsOnHost(hostId, signal),
+          ...(input ? { cursor: input.cursor } : {}),
+        }, { hostId, signal }),
         bindingsForHost(hostId, signal),
       ]);
-      return { sessions: recent.sessions.map((session) => ({ ...session, threadId: connected.get(session.id)?.threadId ?? null })) };
+      return { ...recent, sessions: recent.sessions.map((session) => ({ ...session, threadId: connected.get(session.id)?.threadId ?? null })) };
     },
     async preview({ sessionId, projectId, cursor }, { experimental_signal: signal }) {
       const folders = projectId ? await projectFolders(projectId, signal) : null;

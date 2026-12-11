@@ -6,7 +6,7 @@ import { basename, isAbsolute } from "node:path";
 import { z } from "zod";
 import { withCodex } from "./codex.js";
 import { forwardSelectedSession } from "./native-bridge.js";
-import { hostContract, recentLimit, sessionId } from "./contract.js";
+import { hostContract, recentLimit, recentPageSize, sessionId } from "./contract.js";
 import { canonicalProjectRoots, isUnder, projectForDirectory } from "./project-paths.js";
 
 export { experimental_providerBridge } from "./bridge.js";
@@ -156,27 +156,29 @@ async function historyPage(
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
-    recent: async ({ projects }, { signal }) => {
-      const sessions = await withCodex(signal, async (request) => {
-        const matches: ReturnType<typeof summary>[] = [];
-        let cursor: string | null = null;
-        for (let pageIndex = 0; pageIndex < 3; pageIndex++) {
+    recent: async ({ projects, cursor: firstCursor }, { signal }) => {
+      const { sessions, nextCursor } = await withCodex(signal, async (request) => {
+        let cursor = firstCursor ?? null;
+        const seenCursors = new Set([cursor]);
+        const matches = new Map<string, ReturnType<typeof summary>>();
+        while (true) {
+          signal.throwIfAborted();
           const page = nativePage.parse(await request("thread/list", {
-            cursor, limit: 24, sortKey: "updated_at", currentAccountOnly: true, useStateDbOnly: true,
+            cursor, limit: recentLimit - matches.size, sortKey: "updated_at", currentAccountOnly: true, useStateDbOnly: true,
           }));
           for (const thread of selectableThreads(page.data)) {
-            matches.push(summary(thread));
-            if (matches.length === recentLimit) return matches;
+            if (!matches.has(thread.id)) matches.set(thread.id, summary(thread));
           }
-          if (page.nextCursor === null || page.nextCursor === cursor) break;
-          cursor = page.nextCursor;
+          cursor = seenCursors.has(page.nextCursor) ? null : page.nextCursor;
+          if (matches.size >= recentPageSize || cursor === null) break;
+          seenCursors.add(cursor);
         }
-        return matches;
+        return { sessions: [...matches.values()], nextCursor: cursor };
       });
-      if (!sessions.length) return { sessions: [] };
+      if (!sessions.length) return { sessions: [], nextCursor };
       const names = new Map(projects.map((project) => [project.projectId, project.name]));
       const roots = await canonicalProjectRoots(projects);
-      return { sessions: await Promise.all(sessions.map(async (session) => {
+      return { nextCursor, sessions: await Promise.all(sessions.map(async (session) => {
         const cwd = await realpath(session.cwd).catch(() => null);
         const projectId = cwd ? await matchingProject(roots, cwd, signal) : undefined;
         return {

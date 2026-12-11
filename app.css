@@ -73,6 +73,21 @@
   line-height: 1.5;
 }
 
+.cc-compact-entry {
+  background: var(--background);
+  padding: 0 1rem max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.cc-compact-entry .cc-recent-list {
+  max-height: min(27dvh, 15rem, var(--cc-available-list-height, 15rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cc-more {
+  margin-top: 4px;
+}
+
 .cc-entry-toolbar {
   display: flex;
   flex-wrap: wrap;

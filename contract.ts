@@ -26,9 +26,13 @@ const session = z.object({
   reason: z.string().nullable(),
 });
 
-export const recentLimit = 5;
+export const recentLimit = 24;
+export const recentPageSize = 5;
+const recentCursor = z.string().min(1);
+const recentSession = session.extend({ projectName: z.string(), projectId: projectId.nullable() });
 const recentResult = z.object({
-  sessions: z.array(session.extend({ projectName: z.string(), projectId: projectId.nullable() })).max(recentLimit),
+  sessions: z.array(recentSession).max(recentLimit),
+  nextCursor: recentCursor.nullable().optional(),
 });
 const projectDirectories = z.object({ projectId, roots: z.array(z.string()) });
 const resumeRecent = z.object({ sessionId });
@@ -40,7 +44,10 @@ const historyResult = z.object({
 });
 
 export const rpc = defineRpcContract({
-  recent: { input: z.null(), output: z.object({ sessions: z.array(session.extend({ projectName: z.string(), projectId: projectId.nullable(), threadId: threadId.nullable() })).max(recentLimit) }) },
+  recent: {
+    input: z.object({ cursor: recentCursor }).nullable(),
+    output: recentResult.extend({ sessions: z.array(recentSession.extend({ threadId: threadId.nullable() })).max(recentLimit) }),
+  },
   preview: { input: z.object({ sessionId, projectId: projectId.optional(), cursor: historyCursor }), output: historyResult.extend({ selected: session, threadId: threadId.nullable() }) },
   activate: {
     input: z.discriminatedUnion("mode", [
@@ -66,7 +73,7 @@ export const rpc = defineRpcContract({
 
 export const hostContract = defineRpcContract({
   recent: {
-    input: z.object({ projects: z.array(projectDirectories.extend({ name: z.string() })) }),
+    input: z.object({ projects: z.array(projectDirectories.extend({ name: z.string() })), cursor: recentCursor.optional() }),
     output: recentResult,
     experimental_retryable: true,
   },
