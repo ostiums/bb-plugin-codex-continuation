@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-codex-continuation",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Continue local Codex sessions from BB.",
@@ -15,22 +15,24 @@
     "test": "tsx --test test/*.test.ts"
   },
   "engines": {
-    "bb": ">=0.51.0 <0.52.0",
-    "bbPluginSdk": ">=0.6.216"
+    "bb": ">=0.52.0",
+    "bbPluginSdk": ">=0.6.255"
   },
   "dependencies": {
-    "@get-bb/plugin-sdk": "0.6.216",
+    "@get-bb/plugin-sdk": "0.6.255",
     "ws": "^8.22.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.5.0",
     "better-sqlite3": "^12.11.1",
     "cron-parser": "^5.10.7",
     "hono": "^4.13.23",
     "react": "^19.0.0",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "^5.8.0"
   },
