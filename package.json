@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-codex-continuation",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Continue local Codex sessions from BB.",
