@@ -24,6 +24,8 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
   const socket = new WebSocketServer({ server });
   const id = "00000000-0000-4000-8000-000000000001";
   const native = { id, name: "Unlinked synthetic session", cwd: alias, updatedAt: 1, model: "gpt-6.2-sol", status: { type: "idle" } };
+  const bbSession = { ...native, id: "00000000-0000-4000-8000-000000000031", originator: "bb" };
+  const remoteSession = { ...native, id: "00000000-0000-4000-8000-000000000032", originator: "bb-codex-remote" };
   const recentSessions = Array.from({ length: 30 }, (_, index) => ({
     ...native,
     id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
@@ -47,10 +49,11 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
     else if (method === "thread/list" && params.limit === 24) {
       result = params.cursor === null
         ? { data: recentSessions.slice(0, 24), nextCursor: "recent-next" }
-        : { data: recentSessions.slice(23), nextCursor: null };
+        : { data: [...recentSessions.slice(23), bbSession, remoteSession], nextCursor: null };
     }
+    else if (method === "thread/list" && params.limit === 100) result = { data: [bbSession, remoteSession, native], nextCursor: null };
     else if (method === "thread/list") result = { data: [native], nextCursor: null };
-    else if (method === "thread/read") result = { thread: native };
+    else if (method === "thread/read") result = { thread: params.threadId === remoteSession.id ? remoteSession : native };
     else if (method === "thread/items/list") result = { data: [{ turnId: "turn", item: { id: "item", type: "agentMessage", text: "Saved response" } }], nextCursor: null };
     else throw new Error(`Unexpected native request ${method}`);
     connection.send(JSON.stringify({ id: requestId, result }));
@@ -68,7 +71,9 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
   assert.deepEqual(recent.sessions.map((session) => session.id), recentSessions.slice(0, 24).map((session) => session.id));
   assert.equal(recent.nextCursor, "recent-next");
   const older = await harness.experimental_call("recent", { projects: [], cursor: "recent-next" });
-  assert.deepEqual(older.sessions.map((session) => session.id), recentSessions.slice(23).map((session) => session.id));
+  await t.test("recent excludes both BB origins and keeps equally named sessions", () => {
+    assert.deepEqual(older.sessions.map((session) => session.id), recentSessions.slice(23).map((session) => session.id));
+  });
   assert.equal(older.nextCursor, null);
   const afterSparsePages = await harness.experimental_call("recent", { projects: [], cursor: "sparse-1" });
   assert.equal(afterSparsePages.sessions.length, 5);
@@ -76,8 +81,12 @@ test("host discovery and preview canonicalize symlinks, include unlinked folders
   assert.equal(recent.sessions[0].reason, null);
   const history = await harness.experimental_call("history", { sessionId: id, cwd });
   assert.equal(history.messages[0].text, "Saved response");
+  const remoteHistory = await harness.experimental_call("history", { sessionId: remoteSession.id, cwd });
+  assert.equal(remoteHistory.messages[0].text, "Saved response");
   const all = await harness.experimental_call("list", { roots: [], all: true, search: "unlinked" });
-  assert.equal(all.length, 1);
+  await t.test("chooser excludes both BB origins and keeps an equally named session", () => {
+    assert.deepEqual(all.map((session) => session.id), [id]);
+  });
   assert.equal((await harness.experimental_call("list", { roots: [], search: "unlinked" })).length, 0);
   const linked = await harness.experimental_call("selectRecent", { sessionId: id, projects: [{ projectId: "linked", roots: [alias] }] });
   assert.equal(linked.projectId, "linked");
