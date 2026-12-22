@@ -68,7 +68,8 @@ async function projectDirectories(roots: string[], signal: AbortSignal) {
 }
 
 function isSelectable(thread: z.infer<typeof nativeThread>) {
-  return !thread.ephemeral && !thread.parentThreadId && !thread.agentRole && thread.originator !== "bb";
+  return !thread.ephemeral && !thread.parentThreadId && !thread.agentRole
+    && thread.originator !== "bb" && thread.originator !== "bb-codex-remote";
 }
 
 function summary(thread: z.infer<typeof nativeThread>) {

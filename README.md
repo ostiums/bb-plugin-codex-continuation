@@ -10,6 +10,8 @@ New connections show saved user and assistant text in the main BB timeline, incl
 
 If Codex holds the session open, its writer lock can refuse the BB connection even after Codex finishes a turn. Retry in BB after Codex releases the session. **Fork** copies the saved history into a new Codex session. Both sessions use the same working folder, so use separate worktrees to edit files in parallel.
 
+**Recent Codex sessions** and **Choose session** skip sessions created by BB or Codex Remote Control for BB, including side chats. Existing BB threads keep their history.
+
 Start a regular Codex chat when you want a fresh context. Clearing the BB timeline cannot clear the original Codex chat.
 
 This path-installed plugin requires BB 0.52 or later on macOS, with BB installed at `/Applications/bb.app` and Node.js on the host's PATH. It uses BB's bundled Codex bridge and the local Codex App Server's control socket. It lists local sessions for the App Server's current ChatGPT account, filtered by the selected project's folders and Git worktrees or by **All folders**. The chooser shows the latest 60 results and searches older sessions by title or folder.
